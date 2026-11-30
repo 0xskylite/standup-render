@@ -1,0 +1,45 @@
+name: render
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First frame"
+        required: true
+        type: string
+      end:
+        description: "Last frame"
+        required: true
+        type: string
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble scene
+        run: |
+          cat scene_parts/standup_scene.blend.part* > standup_scene.blend
+          ls -la standup_scene.blend
+      - name: Get Blender 5.2
+        run: |
+          curl -sL -o blender.tar.xz https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz
+          tar -xf blender.tar.xz
+          mv blender-5.2.0-linux-x64 blender-bin
+      - name: Verify scene settings
+        run: |
+          ./blender-bin/blender -b standup_scene.blend --python-expr "import bpy; s=bpy.context.scene; print('SETUP OK', s.render.engine, s.cycles.samples, 'DENOISE', s.cycles.use_denoising, s.render.resolution_x, s.render.resolution_y, 'FPS', s.render.fps)"
+      - name: Render frames
+        run: |
+          mkdir -p frames
+          ./blender-bin/blender -b standup_scene.blend -o "$PWD/frames/f_" -s ${{ inputs.start }} -e ${{ inputs.end }} -a
+          ls frames | wc -l
+      - name: Push frames branch
+        run: |
+          git config user.email "render@local"
+          git config user.name "render"
+          git checkout --orphan frames-${{ inputs.start }}-${{ inputs.end }}
+          find . -maxdepth 1 ! -name frames ! -name .git ! -name . -exec rm -rf {} +
+          git add -A
+          git commit -m "frames ${{ inputs.start }}-${{ inputs.end }}"
+          git push origin frames-${{ inputs.start }}-${{ inputs.end }}
